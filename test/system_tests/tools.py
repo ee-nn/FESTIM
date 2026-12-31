@@ -43,3 +43,23 @@ def error_L2(u_computed, u_exact, degree_raise=3):
     error_local = fem.assemble_scalar(error)
     error_global = mesh.comm.allreduce(error_local, op=MPI.SUM)
     return np.sqrt(error_global)
+
+
+def global_min(values):
+    """Minimum over all test ranks, including ranks without local dofs."""
+    return MPI.COMM_WORLD.allreduce(np.min(values, initial=np.inf), op=MPI.MIN)
+
+
+def global_max(values):
+    """Maximum over all test ranks, including ranks without local dofs."""
+    return MPI.COMM_WORLD.allreduce(np.max(values, initial=-np.inf), op=MPI.MAX)
+
+
+def global_profile(function, axis):
+    """Gather a scalar line profile in coordinate order, excluding ghost copies."""
+    V = function.function_space
+    owned = V.dofmap.index_map.size_local
+    coords = V.tabulate_dof_coordinates()[:owned, axis]
+    local = np.column_stack((coords, function.x.array[:owned]))
+    points = np.concatenate(V.mesh.comm.allgather(local))
+    return points[points[:, 0].argsort(), 1]

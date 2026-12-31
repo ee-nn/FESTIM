@@ -30,7 +30,7 @@ import ufl
 
 import festim as F
 
-from .tools import error_L2
+from .tools import error_L2, global_max, global_min
 
 D_O, D_G, K_EX = 1.5, 0.7, 2.0
 BETA = 1.0 - D_O / K_EX
@@ -280,9 +280,9 @@ def test_coupling_source_internal_subdomain():
     c_r = H_r.subdomain_to_post_processing_solution[right].x.array
     c_g = H_g.subdomain_to_post_processing_solution[gamma].x.array
 
-    assert np.allclose(c_l.min(), 14.0 / 9.0, rtol=1e-6, atol=1e-8)
-    assert np.allclose(c_r.max(), 4.0 / 9.0, rtol=1e-6, atol=1e-8)
-    assert np.allclose(c_g.mean(), 8.0 / 9.0, rtol=1e-6, atol=1e-8)
+    assert np.allclose(global_min(c_l), 14.0 / 9.0, rtol=1e-6, atol=1e-8)
+    assert np.allclose(global_max(c_r), 4.0 / 9.0, rtol=1e-6, atol=1e-8)
+    assert np.allclose(c_g, 8.0 / 9.0, rtol=1e-6, atol=1e-8)
 
 
 def test_codim1_coupling_3d_tilted():

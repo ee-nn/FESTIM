@@ -31,6 +31,8 @@ import pytest
 
 import festim as F
 
+from .tools import global_profile
+
 WALL_ID, A_ID, B_ID = 1, 2, 3
 A_IN_ID, A_OUT_ID, B_IN_ID, B_OUT_ID = 4, 5, 6, 7
 
@@ -157,14 +159,12 @@ def solve_contactor(counter_current: bool, n: int = 80):
     model.initialise()
     model.run()
 
-    def profile(species, manifold):
-        function = species.subdomain_to_post_processing_solution[manifold]
-        y = function.function_space.tabulate_dof_coordinates()[:, 1]
-        order = np.argsort(y)
-        return y[order], function.x.array[order]
-
-    _, profile_a = profile(c_a, channel_a)
-    _, profile_b = profile(c_b, channel_b)
+    profile_a = global_profile(
+        c_a.subdomain_to_post_processing_solution[channel_a], axis=1
+    )
+    profile_b = global_profile(
+        c_b.subdomain_to_post_processing_solution[channel_b], axis=1
+    )
     return {
         "a": profile_a,  # both sorted by increasing y
         "b": profile_b,
@@ -184,7 +184,6 @@ def co():
     return solve_contactor(counter_current=False)
 
 
-@pytest.mark.skipif(MPI.COMM_WORLD.size > 1, reason="serial only for now")
 def test_every_atom_that_enters_leaves(counter):
     """Nothing accumulates and nothing is lost, to machine precision.
 
@@ -203,7 +202,6 @@ def test_every_atom_that_enters_leaves(counter):
     assert abs(sum(flux.values())) < 1e-10 * entering, flux
 
 
-@pytest.mark.skipif(MPI.COMM_WORLD.size > 1, reason="serial only for now")
 def test_each_stream_runs_the_right_way(counter):
     """The feed gives up its load along its flow, and the sweep picks it up along its.
 
@@ -222,7 +220,6 @@ def test_each_stream_runs_the_right_way(counter):
     assert profile_b[0] > profile_b[-1]
 
 
-@pytest.mark.skipif(MPI.COMM_WORLD.size > 1, reason="serial only for now")
 def test_counter_current_beats_co_current(counter, co):
     """The textbook result, and the reason contactors are plumbed this way.
 

@@ -15,7 +15,7 @@ import ufl
 
 import festim as F
 
-from .tools import error_L2
+from .tools import error_L2, global_max, global_min
 
 D_BULK, D_GAMMA = 1.5, 0.7
 K_LEFT, K_RIGHT = 2.0, 3.0
@@ -98,10 +98,6 @@ def build(n=20, mesh=None, plane=0.5, swap_declaration_order=False):
     return model, (left, right, gamma), (H_l, H_r, H_g)
 
 
-@pytest.mark.skipif(
-    MPI.COMM_WORLD.size > 1,
-    reason="the solution of an interior manifold is wrong in parallel",
-)
 def test_interior_manifold_matches_analytical_solution():
     """A 1D steady problem across the interface has a closed-form solution.
 
@@ -121,10 +117,10 @@ def test_interior_manifold_matches_analytical_solution():
     c_r = H_r.subdomain_to_post_processing_solution[right].x.array
     c_g = H_g.subdomain_to_post_processing_solution[gamma].x.array
 
-    assert np.isclose(c_l.max(), 2.0, atol=1e-10)
-    assert np.isclose(c_l.min(), 14 / 9, atol=1e-8)
-    assert np.isclose(c_r.max(), 4 / 9, atol=1e-8)
-    assert np.isclose(c_r.min(), 0.0, atol=1e-10)
+    assert np.isclose(global_max(c_l), 2.0, atol=1e-10)
+    assert np.isclose(global_min(c_l), 14 / 9, atol=1e-8)
+    assert np.isclose(global_max(c_r), 4 / 9, atol=1e-8)
+    assert np.isclose(global_min(c_r), 0.0, atol=1e-10)
     assert np.allclose(c_g, 8 / 9, atol=1e-8)
 
 
@@ -309,8 +305,8 @@ def test_interior_manifold_transient_reaches_steady_state():
     c_r = H_r.subdomain_to_post_processing_solution[right].x.array
     c_g = H_g.subdomain_to_post_processing_solution[gamma].x.array
 
-    assert np.isclose(c_l.min(), 14 / 9, atol=1e-5)
-    assert np.isclose(c_r.max(), 4 / 9, atol=1e-5)
+    assert np.isclose(global_min(c_l), 14 / 9, atol=1e-5)
+    assert np.isclose(global_max(c_r), 4 / 9, atol=1e-5)
     assert np.allclose(c_g, 8 / 9, atol=1e-5)
 
 
@@ -652,10 +648,6 @@ def assert_subdomain_data_is_shared(form, name):
             )
 
 
-@pytest.mark.skipif(
-    MPI.COMM_WORLD.size > 1,
-    reason="the solution of an interior manifold is wrong in parallel",
-)
 def test_two_interior_manifolds_bounding_one_subdomain():
     """A strip between two grain boundaries couples to both at once.
 
@@ -696,14 +688,14 @@ def test_two_interior_manifolds_bounding_one_subdomain():
     def values(spe, subdomain):
         return spe.subdomain_to_post_processing_solution[subdomain].x.array
 
-    assert np.isclose(values(H_l, left).max(), 2.0, atol=1e-10)
-    assert np.isclose(values(H_l, left).min(), c_left_min, atol=1e-8)
+    assert np.isclose(global_max(values(H_l, left)), 2.0, atol=1e-10)
+    assert np.isclose(global_min(values(H_l, left)), c_left_min, atol=1e-8)
     assert np.allclose(values(H_g1, gamma_1), c_gamma_1, atol=1e-8)
-    assert np.isclose(values(H_m, middle).max(), c_mid_max, atol=1e-8)
-    assert np.isclose(values(H_m, middle).min(), c_mid_min, atol=1e-8)
+    assert np.isclose(global_max(values(H_m, middle)), c_mid_max, atol=1e-8)
+    assert np.isclose(global_min(values(H_m, middle)), c_mid_min, atol=1e-8)
     assert np.allclose(values(H_g2, gamma_2), c_gamma_2, atol=1e-8)
-    assert np.isclose(values(H_r, right).max(), c_right_max, atol=1e-8)
-    assert np.isclose(values(H_r, right).min(), 0.0, atol=1e-10)
+    assert np.isclose(global_max(values(H_r, right)), c_right_max, atol=1e-8)
+    assert np.isclose(global_min(values(H_r, right)), 0.0, atol=1e-10)
 
 
 # --- a bulk species that lives on more than one subdomain -------------------------
@@ -859,10 +851,6 @@ def build_interface_and_manifold(n=12):
     return model, (left, middle, right, gamma), (H_l, H_mr, H_g)
 
 
-@pytest.mark.skipif(
-    MPI.COMM_WORLD.size > 1,
-    reason="the solution of an interior manifold is wrong in parallel",
-)
 def test_interface_and_interior_manifold_bounding_one_subdomain(recwarn):
     """A strip may have a manifold on one side and an interface on the other.
 
@@ -893,27 +881,30 @@ def test_interface_and_interior_manifold_bounding_one_subdomain(recwarn):
 
     model.run()
 
-    def values(spe, subdomain):
-        return spe.subdomain_to_post_processing_solution[subdomain].x.array
+    def extrema(spe, subdomain):
+        values = spe.subdomain_to_post_processing_solution[subdomain].x.array
+        return global_min(values), global_max(values)
 
-    c_left, c_g = values(H_l, left), values(H_g, gamma)
-    c_middle, c_right = values(H_mr, middle), values(H_mr, right)
+    left_min, left_max = extrema(H_l, left)
+    g_min, g_max = extrema(H_g, gamma)
+    middle_min, middle_max = extrema(H_mr, middle)
+    right_min, right_max = extrema(H_mr, right)
 
     # monotone step down from the fed wall to the empty one
-    assert np.isclose(c_left.max(), 2.0, atol=1e-10)
-    assert c_left.min() > c_g.max()
-    assert c_g.min() > c_middle.max()
-    assert c_middle.min() > c_right.max()
-    assert np.isclose(c_right.min(), 0.0, atol=1e-10)
+    assert np.isclose(left_max, 2.0, atol=1e-10)
+    assert left_min > g_max
+    assert g_min > middle_max
+    assert middle_min > right_max
+    assert np.isclose(right_min, 0.0, atol=1e-10)
 
     # the same flux through both bulk strips and both faces of the manifold
     bulk_conductance = 3 * D_BULK
     fluxes = [
-        bulk_conductance * (2.0 - c_left.min()),
-        K1_LEFT * (c_left.min() - c_g.max()),
-        K1_RIGHT * (c_g.min() - c_middle.max()),
-        bulk_conductance * (c_middle.max() - c_middle.min()),
-        bulk_conductance * (c_right.max() - 0.0),
+        bulk_conductance * (2.0 - left_min),
+        K1_LEFT * (left_min - g_max),
+        K1_RIGHT * (g_min - middle_max),
+        bulk_conductance * (middle_max - middle_min),
+        bulk_conductance * (right_max - 0.0),
     ]
     assert np.allclose(fluxes, fluxes[0], rtol=1e-6)
 
